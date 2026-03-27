@@ -41,8 +41,6 @@ export default function App() {
       setUser(user);
       setAuthChecking(false);
       if (user) {
-        // We need to re-auth to get the Google Access Token if it's not in session
-        // For simplicity in this demo, we'll ask the user to sign in if we don't have the token
         const savedToken = localStorage.getItem("google_access_token");
         if (savedToken) {
           setGoogleToken(savedToken);
@@ -55,23 +53,39 @@ export default function App() {
 
   const handleLogin = async () => {
     const provider = new GoogleAuthProvider();
+    // Add necessary scopes for Classroom and Calendar
     provider.addScope("https://www.googleapis.com/auth/classroom.courses.readonly");
     provider.addScope("https://www.googleapis.com/auth/classroom.coursework.me.readonly");
     provider.addScope("https://www.googleapis.com/auth/calendar.readonly");
+    
+    // Force prompt to ensure we get a fresh token and consent if needed
+    provider.setCustomParameters({
+      prompt: 'consent',
+      access_type: 'offline'
+    });
     
     try {
       const result = await signInWithPopup(auth, provider);
       const credential = GoogleAuthProvider.credentialFromResult(result);
       const token = credential?.accessToken;
+      
       if (token) {
         setGoogleToken(token);
         localStorage.setItem("google_access_token", token);
         toast.success("Logged in successfully! 🚀");
         fetchData(token);
+      } else {
+        toast.error("Failed to get Google access token. Please try again.");
       }
     } catch (error: any) {
       console.error("Login failed", error);
-      toast.error("Login failed. Check your connection.");
+      if (error.code === 'auth/popup-blocked') {
+        toast.error("Popup blocked! Please allow popups for this site.");
+      } else if (error.code === 'auth/unauthorized-domain') {
+        toast.error("This domain is not authorized in Firebase Console. Add it to 'Authorized domains'.");
+      } else {
+        toast.error(`Login failed: ${error.message}`);
+      }
     }
   };
 
@@ -142,12 +156,26 @@ export default function App() {
           <p className="text-zinc-400 mb-8 max-w-md mx-auto text-lg font-mono">
             The ultimate Gen Z study companion. Connect Classroom, Calendar, and AI to level up your grades.
           </p>
-          <button 
-            onClick={handleLogin}
-            className="brutalist-button text-2xl px-12 py-6 bg-[#00FF00] hover:bg-[#00DD00] flex items-center gap-3 mx-auto"
-          >
-            <Zap size={32} fill="black" /> LOCK IN NOW
-          </button>
+          
+          {user && !googleToken ? (
+            <div className="space-y-4">
+              <p className="text-[#FFFF00] font-bold animate-pulse">Logged in but Google Sync is missing!</p>
+              <button 
+                onClick={handleLogin}
+                className="brutalist-button text-2xl px-12 py-6 bg-[#FFFF00] text-black hover:bg-[#EEEE00] flex items-center gap-3 mx-auto"
+              >
+                <RefreshCw size={32} /> SYNC GOOGLE DATA
+              </button>
+              <button onClick={handleLogout} className="text-zinc-500 underline text-sm">Sign out</button>
+            </div>
+          ) : (
+            <button 
+              onClick={handleLogin}
+              className="brutalist-button text-2xl px-12 py-6 bg-[#00FF00] hover:bg-[#00DD00] flex items-center gap-3 mx-auto"
+            >
+              <Zap size={32} fill="black" /> LOCK IN NOW
+            </button>
+          )}
         </motion.div>
         
         <div className="mt-16 grid grid-cols-1 md:grid-cols-3 gap-6 max-w-5xl z-10">
@@ -163,6 +191,17 @@ export default function App() {
             <h3 className="font-bold mb-2 uppercase text-[#FFFF00]">Interactive Quizzes</h3>
             <p className="text-sm text-zinc-400">Test yourself and share sets with your classmates.</p>
           </div>
+        </div>
+
+        {/* Setup Instructions for the user */}
+        <div className="mt-12 p-4 border-2 border-dashed border-zinc-800 rounded-lg max-w-2xl z-10 bg-zinc-950/80">
+          <h4 className="text-xs font-black uppercase text-zinc-500 mb-2">⚠️ Setup Instructions</h4>
+          <ul className="text-[10px] text-zinc-600 text-left list-disc pl-4 space-y-1 font-mono">
+            <li>Ensure <strong>Google</strong> is enabled in Firebase Console Auth providers.</li>
+            <li>Add <code>{window.location.origin}</code> to <strong>Authorized domains</strong> in Firebase Console.</li>
+            <li>In Google Cloud Console, add the app origin to <strong>Authorized JavaScript origins</strong> for your Client ID.</li>
+            <li>Make sure <code>GOOGLE_CLIENT_ID</code> and <code>GOOGLE_CLIENT_SECRET</code> are set in AI Studio Secrets.</li>
+          </ul>
         </div>
       </div>
     );
